@@ -1,0 +1,18 @@
+# COMPARER
+
+COMPARER is a Windows desktop utility for comparing two local TXT or CSV files. Browse to a file or drag it onto either side, then select **Compare**. The two columns scroll together, and **Changes only** hides unchanged rows. Double-click a row to read or copy its full text.
+
+**Sort A–Z** sorts one side at a time and is reversible. TXT is sorted by line and CSV by its first column. **CSV has headers** keeps the first CSV record at the top. Clear it for files without a header. Line numbers refer to the original files, and sorting only affects the comparison view. The app opens files read-only.
+
+CSV accepts comma, semicolon, and tab delimiters and supports quoted multiline records. The app reads UTF-8 and BOM-marked Unicode, with the system ANSI code page as a fallback.
+
+## Build the Windows executable
+
+With the .NET 10 SDK installed, run from the repository root:
+
+```sh
+dotnet restore Comparer.Windows --locked-mode
+dotnet publish Comparer.Windows -c Release --no-restore -o artifacts/windows-x64
+```
+
+Open `artifacts/windows-x64/COMPARER.exe` on 64-bit Windows. The published executable includes the .NET runtime.
