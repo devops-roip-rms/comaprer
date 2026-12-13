@@ -134,7 +134,8 @@ try {
     $handle = Wait-For 'COMPARER window' {
         $app.Refresh()
         if ($app.HasExited) { throw "COMPARER exited with code $($app.ExitCode)" }
-        $app.MainWindowHandle
+        $candidate = $app.MainWindowHandle
+        if ($candidate -ne [IntPtr]::Zero) { $candidate }
     }
     $null = [Native]::SetForegroundWindow($handle)
     $window = [Windows.Automation.AutomationElement]::FromHandle($handle)

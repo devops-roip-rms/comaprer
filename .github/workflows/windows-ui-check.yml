@@ -41,7 +41,7 @@ jobs:
           try {
             ./.github/windows-ui-check.ps1
           } catch {
-            Write-Host "::error::$($_.Exception.Message)"
+            Write-Host "::error::$($_.ScriptStackTrace -replace "[\r\n]+", " | "): $($_.Exception.Message)"
             throw
           }
       - uses: actions/upload-artifact@v6
