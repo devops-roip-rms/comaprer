@@ -10,18 +10,38 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.405
       - name: Build COMPARER.exe
+        shell: powershell
         run: |
-          dotnet restore Comparer.Windows --locked-mode
-          dotnet publish Comparer.Windows -c Release --no-restore -o artifacts/windows-x64
+          $project = 'Comparer.Windows/Comparer.Windows.csproj'
+          $output = @(dotnet restore $project --locked-mode)
+          $restoreExit = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($restoreExit -ne 0) {
+            $output | Select-Object -Last 12 | ForEach-Object { Write-Host "::error::$_" }
+            exit $restoreExit
+          }
+          $output = @(dotnet publish $project -c Release --no-restore -o artifacts/windows-x64)
+          $publishExit = $LASTEXITCODE
+          $output | ForEach-Object { Write-Host $_ }
+          if ($publishExit -ne 0) {
+            $output | Select-Object -Last 12 | ForEach-Object { Write-Host "::error::$_" }
+            exit $publishExit
+          }
       - name: Check resized windows and the CSV column A checkbox
         shell: powershell
-        run: ./.github/windows-ui-check.ps1
-      - uses: actions/upload-artifact@v4
+        run: |
+          try {
+            ./.github/windows-ui-check.ps1
+          } catch {
+            Write-Host "::error::$($_.Exception.Message)"
+            throw
+          }
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: windows-ui-captures

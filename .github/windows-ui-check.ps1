@@ -113,7 +113,7 @@ function Capture-Mascot($label) {
             $leftmost -lt $rect.Right - 200 -or $rightmost -gt $rect.Right - 20 -or $topmost -le 2 -or $bottommost -ge 100) {
             throw "Missing, clipped, or misplaced mascot in $label. Matched $($pixels.Count) pixels at ($leftmost,$topmost)-($rightmost,$bottommost) in $($rect.Right)x$($rect.Bottom)."
         }
-        Write-Host "PASS ${label}: $($rect.Right)x$($rect.Bottom), $($pixels.Count) artwork pixels."
+        Write-Host "::notice::PASS ${label}: $($rect.Right)x$($rect.Bottom), $($pixels.Count) artwork pixels."
         return ($pixels -join ';')
     } finally {
         $image.Dispose()
@@ -165,17 +165,17 @@ try {
     $full = "1 removed${separator}1 added${separator}1 changed"
     $projected = "1 removed${separator}1 added${separator}0 changed"
     $null = Wait-For 'whole CSV comparison to show the column B change' { Find-Control $window $full }
-    Write-Host "PASS checkbox off: $full"
+    Write-Host "::notice::PASS checkbox off: $full"
     $checkbox = Wait-For 'CSV column A only checkbox' { Find-Control $window 'CSV column A only' }
     Click-Control $checkbox
     $null = Wait-For 'column A comparison to ignore the column B change' { Find-Control $window $projected }
-    Write-Host "PASS checkbox on: $projected"
+    Write-Host "::notice::PASS checkbox on: $projected"
     Click-Control $checkbox
     $null = Wait-For 'the whole CSV diff to come back after unchecking' { Find-Control $window $full }
     if (Compare-Object $oldHashes (Get-FileHash $leftCsv, $rightCsv).Hash) {
         throw 'Comparison modified a CSV input'
     }
-    Write-Host 'PASS checkbox disabled again and original CSV hashes unchanged.'
+    Write-Host '::notice::PASS checkbox disabled again and original CSV hashes unchanged.'
 } finally {
     if (-not $app.HasExited) {
         $null = $app.CloseMainWindow()
