@@ -61,18 +61,13 @@ function Open-File($side, $path) {
     $dialog = Wait-For "$side file chooser" {
         Find-Control ([Windows.Automation.AutomationElement]::RootElement) "Choose $($side.ToLowerInvariant()) file"
     }
-    $edit = Wait-For 'file name box' {
-        $edits = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [Windows.Automation.ControlType]::Edit))
-        foreach ($candidate in $edits) {
-            if ($candidate.Current.Name -like 'File name*' -or $candidate.Current.AutomationId -eq '1001') {
-                return $candidate
-            }
-        }
-    }
-    $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($path)
-    Click-Control (Wait-For 'Open button' { Find-Control $dialog 'Open' })
+    $dialogHandle = [IntPtr]::new($dialog.Current.NativeWindowHandle)
+    if ($dialogHandle -eq [IntPtr]::Zero) { throw 'The file chooser had no native window handle' }
+    $null = [Native]::SetForegroundWindow($dialogHandle)
+    [Windows.Forms.Clipboard]::SetText($path)
+    [Windows.Forms.SendKeys]::SendWait('%n')
+    [Windows.Forms.SendKeys]::SendWait('^a^v')
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     $null = Wait-For 'selected file to appear' { Find-Control $window ([IO.Path]::GetFileName($path)) }
 }
 
@@ -166,10 +161,12 @@ try {
     $full = "1 removed${separator}1 added${separator}1 changed"
     $projected = "1 removed${separator}1 added${separator}0 changed"
     $null = Wait-For 'whole CSV comparison to show the column B change' { Find-Control $window $full }
+    $null = Capture-Mascot 'column-a-off'
     Write-Host "::notice::PASS checkbox off: $full"
     $checkbox = Wait-For 'CSV column A only checkbox' { Find-Control $window 'CSV column A only' }
     Click-Control $checkbox
     $null = Wait-For 'column A comparison to ignore the column B change' { Find-Control $window $projected }
+    $null = Capture-Mascot 'column-a-on'
     Write-Host "::notice::PASS checkbox on: $projected"
     Click-Control $checkbox
     $null = Wait-For 'the whole CSV diff to come back after unchecking' { Find-Control $window $full }
