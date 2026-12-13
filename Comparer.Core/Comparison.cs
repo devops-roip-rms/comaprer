@@ -14,20 +14,26 @@ public sealed record DiffRow(Line? Left, Line? Right)
 
 public sealed record Comparison(IReadOnlyList<DiffRow> Rows, int Removed, int Added, int Changed)
 {
-    public static Comparison Create(Document left, Document right, bool sortLeft, bool sortRight, bool hasHeaders)
+    public static Comparison Create(Document left, Document right, bool sortLeft, bool sortRight, bool hasHeaders,
+        bool columnAOnly = false)
     {
         bool keepLeftHeader = hasHeaders && left.IsCsv && left.Lines.Count > 0;
         bool keepRightHeader = hasHeaders && right.IsCsv && right.Lines.Count > 0;
+        bool projectLeft = columnAOnly && left.IsCsv;
+        bool projectRight = columnAOnly && right.IsCsv;
         var rows = new List<DiffRow>(Math.Max(left.Lines.Count, right.Lines.Count));
         if (keepLeftHeader || keepRightHeader)
-            rows.Add(new DiffRow(keepLeftHeader ? left.Lines[0] : null, keepRightHeader ? right.Lines[0] : null));
+            rows.Add(new DiffRow(keepLeftHeader ? Project(left.Lines[0], projectLeft) : null,
+                keepRightHeader ? Project(right.Lines[0], projectRight) : null));
 
-        Line[] leftLines = Arrange(left, keepLeftHeader, sortLeft);
-        Line[] rightLines = Arrange(right, keepRightHeader, sortRight);
+        Line[] leftLines = Arrange(left, keepLeftHeader, sortLeft, projectLeft);
+        Line[] rightLines = Arrange(right, keepRightHeader, sortRight, projectRight);
         var differ = new Differ();
         Align(differ, leftLines, rightLines, line => line.Text, rows, (oldLines, newLines) =>
         {
-            if (left.IsCsv && right.IsCsv)
+            if (projectLeft && projectRight)
+                AppendUnpaired(oldLines, newLines, rows);
+            else if (left.IsCsv && right.IsCsv)
                 Align(differ, oldLines, newLines, line => line.Key, rows,
                     (oldKeys, newKeys) => AppendUnpaired(oldKeys, newKeys, rows));
             else
@@ -40,13 +46,18 @@ public sealed record Comparison(IReadOnlyList<DiffRow> Rows, int Removed, int Ad
             rows.Count(row => row.Kind == Difference.Changed));
     }
 
-    private static Line[] Arrange(Document document, bool keepHeader, bool sort)
+    private static Line[] Arrange(Document document, bool keepHeader, bool sort, bool project)
     {
         IEnumerable<Line> lines = document.Lines.Skip(keepHeader ? 1 : 0);
         if (sort)
             lines = lines.OrderBy(line => line.Key.Trim(), StringComparer.OrdinalIgnoreCase);
+        if (project)
+            lines = lines.Select(line => Project(line, project));
         return lines.ToArray();
     }
+
+    private static Line Project(Line line, bool project) =>
+        project ? line with { Text = line.Key } : line;
 
     private static void Align(Differ differ, Line[] left, Line[] right, Func<Line, string> key,
         List<DiffRow> rows, Action<Line[], Line[]> onDifference)

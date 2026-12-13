@@ -6,6 +6,8 @@ COMPARER is a Windows desktop utility for comparing two local TXT or CSV files. 
 
 CSV accepts comma, semicolon, and tab delimiters and supports quoted multiline records. The app reads UTF-8 and BOM-marked Unicode, with the system ANSI code page as a fallback.
 
+Select **CSV column A only** to show and compare just the first field of each CSV record. The option is available when either file is a CSV. If the other file is a TXT, each text line is compared as a whole.
+
 ## Build the Windows executable
 
 With the .NET 10 SDK installed, run from the repository root:

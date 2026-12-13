@@ -18,12 +18,13 @@ internal sealed class MainWindow : Form
     private readonly Label summary = MakeLabel("Choose a file on each side.", color: Muted);
     private readonly CheckBox changes = new() { Text = "Changes only", AutoSize = true };
     private readonly CheckBox headers = new() { Text = "CSV has headers", AutoSize = true, Checked = true };
+    private readonly CheckBox columnA = new() { Text = "CSV column A only", AutoSize = true };
     private readonly Label leftName = MakeLabel("Left file", bold: true);
     private readonly Label rightName = MakeLabel("Right file", bold: true);
     private readonly Button leftSort = MakeButton("Sort A–Z");
     private readonly Button rightSort = MakeButton("Sort A–Z");
     private readonly DiffGrid grid = new();
-    private readonly Label status = MakeLabel("Sorting changes the view only. Double-click a row to read the full text.", color: Muted);
+    private readonly Label status = MakeLabel("Sorting changes the view only. Double-click a row for details.", color: Muted);
     private Comparison? result;
     private bool busy;
 
@@ -60,9 +61,10 @@ internal sealed class MainWindow : Form
         files.Controls.Add(right, 1, 0);
         content.Controls.Add(files, 0, 1);
 
-        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Margin = Padding.Empty };
+        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Margin = Padding.Empty };
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         compare.Width = 130;
@@ -71,10 +73,12 @@ internal sealed class MainWindow : Form
         compare.Anchor = AnchorStyles.Left;
         changes.Anchor = AnchorStyles.Right;
         headers.Anchor = AnchorStyles.Right;
+        columnA.Anchor = AnchorStyles.Right;
         toolbar.Controls.Add(compare, 0, 0);
         toolbar.Controls.Add(summary, 1, 0);
         toolbar.Controls.Add(headers, 2, 0);
-        toolbar.Controls.Add(changes, 3, 0);
+        toolbar.Controls.Add(columnA, 3, 0);
+        toolbar.Controls.Add(changes, 4, 0);
         content.Controls.Add(toolbar, 0, 2);
 
         var outputBorder = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(1), BackColor = Border };
@@ -96,11 +100,8 @@ internal sealed class MainWindow : Form
         right.FileChosen += async path => await LoadAsync(right, path);
         leftSort.Click += async (_, _) => await ToggleSortAsync(left);
         rightSort.Click += async (_, _) => await ToggleSortAsync(right);
-        headers.CheckedChanged += async (_, _) =>
-        {
-            if (result is not null)
-                await CompareAsync();
-        };
+        headers.CheckedChanged += RefreshComparison;
+        columnA.CheckedChanged += RefreshComparison;
         changes.CheckedChanged += (_, _) => Display();
         AcceptButton = compare;
         UpdateControls();
@@ -120,7 +121,7 @@ internal sealed class MainWindow : Form
             summary.Text = left.Document is not null && right.Document is not null
                 ? "Both files are ready." : "Choose a file on the other side.";
             status.ForeColor = Muted;
-            status.Text = "Sorting changes the view only. Double-click a row to read the full text.";
+            status.Text = "Sorting changes the view only. Double-click a row for details.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -141,6 +142,12 @@ internal sealed class MainWindow : Form
             await CompareAsync();
     }
 
+    private async void RefreshComparison(object? sender, EventArgs args)
+    {
+        if (result is not null)
+            await CompareAsync();
+    }
+
     private async Task CompareAsync()
     {
         if (busy || left.Document is not { } oldFile || right.Document is not { } newFile)
@@ -148,11 +155,13 @@ internal sealed class MainWindow : Form
         var sortLeft = left.Sorted;
         var sortRight = right.Sorted;
         var hasHeaders = headers.Checked;
+        var columnAOnly = columnA.Checked;
         SetBusy(true);
         summary.Text = "Comparing files…";
         try
         {
-            result = await Task.Run(() => Comparison.Create(oldFile, newFile, sortLeft, sortRight, hasHeaders));
+            result = await Task.Run(() =>
+                Comparison.Create(oldFile, newFile, sortLeft, sortRight, hasHeaders, columnAOnly));
             Display();
         }
         finally
@@ -185,8 +194,8 @@ internal sealed class MainWindow : Form
         left.Enabled = right.Enabled = !busy;
         compare.Enabled = !busy && left.Document is not null && right.Document is not null;
         changes.Enabled = !busy && result is not null;
-        headers.Visible = left.Document?.IsCsv == true || right.Document?.IsCsv == true;
-        headers.Enabled = !busy;
+        headers.Visible = columnA.Visible = left.Document?.IsCsv == true || right.Document?.IsCsv == true;
+        headers.Enabled = columnA.Enabled = !busy;
         UpdateSide(left, leftName, leftSort);
         UpdateSide(right, rightName, rightSort);
     }
@@ -243,32 +252,59 @@ internal sealed class MainWindow : Form
         return button;
     }
 
-    private sealed class Banner : Panel
+    private sealed class Banner : TableLayoutPanel
     {
-        private readonly Label title = MakeLabel("COMPARER", true);
-        private readonly Label subtitle = MakeLabel("Compare two TXT or CSV files", color: Muted);
-
         public Banner()
         {
             DoubleBuffered = true;
             Dock = DockStyle.Fill;
             Margin = new Padding(0, 0, 0, 12);
+            Padding = new Padding(20, 6, 12, 7);
             BackColor = Lavender;
+            ColumnCount = RowCount = 2;
+            ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 154));
+            RowStyles.Add(new RowStyle(SizeType.Percent, 66));
+            RowStyles.Add(new RowStyle(SizeType.Percent, 34));
+
+            var title = MakeLabel("COMPARER", true);
             title.Font = new Font("Segoe UI", 32, FontStyle.Bold);
-            title.Dock = subtitle.Dock = DockStyle.None;
-            title.SetBounds(17, 8, 410, 54);
-            subtitle.SetBounds(21, 61, 400, 27);
+            var subtitle = MakeLabel("Compare two TXT or CSV files", color: Muted);
             subtitle.Font = new Font("Segoe UI", 13);
-            Controls.AddRange([title, subtitle]);
+            subtitle.TextAlign = ContentAlignment.TopLeft;
+            var mascot = new Mascot();
+            Controls.Add(title, 0, 0);
+            Controls.Add(subtitle, 0, 1);
+            Controls.Add(mascot, 1, 0);
+            SetRowSpan(mascot, 2);
+        }
+    }
+
+    private sealed class Mascot : Control
+    {
+        public Mascot()
+        {
+            DoubleBuffered = ResizeRedraw = true;
+            Dock = DockStyle.Fill;
+            Margin = Padding.Empty;
+            TabStop = false;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (ClientSize.Width == 0 || ClientSize.Height == 0)
+                return;
+
+            // Leave room for the tilted pages, feet, and antialiased outlines.
+            const float artWidth = 144;
+            const float artHeight = 90;
+            float scale = Math.Min(ClientSize.Width / artWidth, ClientSize.Height / artHeight);
             var g = e.Graphics;
+            GraphicsState drawing = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float scale = Math.Min(DeviceDpi / 96f, (Height - 8) / 78f);
-            g.TranslateTransform(Width - 166 * scale, (Height - 78 * scale) / 2);
+            g.TranslateTransform((ClientSize.Width - artWidth * scale) / 2 + 4 * scale,
+                (ClientSize.Height - artHeight * scale) / 2 + 4 * scale);
             g.ScaleTransform(scale, scale);
             using var ink = new Pen(Accent, 2.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             using var paper = new SolidBrush(Color.FromArgb(255, 252, 255));
@@ -281,6 +317,7 @@ internal sealed class MainWindow : Form
             g.FillEllipse(tint, 54, 20, 28, 28);
             g.DrawEllipse(ink, 54, 20, 28, 28);
             g.DrawArc(Pens.White, 58, 24, 20, 20, 195, 135);
+            g.Restore(drawing);
 
             void DrawPage(float x, float y, float rotation)
             {
