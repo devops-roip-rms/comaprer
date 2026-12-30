@@ -116,7 +116,8 @@ internal sealed class MainWindow : Form
         sortBoth.Click += async (_, _) =>
         {
             bool sorted = !(left.Sorted && right.Sorted);
-            left.Sorted = right.Sorted = sorted;
+            left.SetSort(sorted);
+            right.SetSort(sorted);
             await CompareAsync();
         };
         export.Click += async (_, _) => await ExportAsync();
@@ -160,7 +161,7 @@ internal sealed class MainWindow : Form
 
     private async Task ToggleSortAsync(FilePicker picker)
     {
-        picker.Sorted = !picker.Sorted;
+        picker.SetSort(!picker.Sorted);
         UpdateControls();
         if (left.Document is not null && right.Document is not null)
             await CompareAsync();
@@ -507,8 +508,10 @@ internal sealed class FilePicker : TableLayoutPanel
     public string Side { get; }
     public Document? Document { get; private set; }
     public string? FilePath { get; private set; }
-    internal bool Sorted { get; set; }
+    public bool Sorted { get; private set; }
     public event Action<string>? FileChosen;
+
+    internal void SetSort(bool sorted) => Sorted = sorted;
 
     public void SetFile(Document document, string path)
     {
