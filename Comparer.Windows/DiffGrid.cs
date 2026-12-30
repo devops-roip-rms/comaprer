@@ -49,6 +49,8 @@ internal sealed class DiffGrid : DataGridView
         };
     }
 
+    public IReadOnlyList<DiffRow> DisplayedRows => rows;
+
     public void ShowRows(IReadOnlyList<DiffRow> next)
     {
         rows = next;

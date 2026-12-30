@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Text;
 using Comparer.Core;
 
 namespace Comparer.Windows;
@@ -15,6 +16,8 @@ internal sealed class MainWindow : Form
     private readonly FilePicker left = new("Left file");
     private readonly FilePicker right = new("Right file");
     private readonly Button compare = MakeButton("Compare", primary: true);
+    private readonly Button sortBoth = MakeButton("Sort both A–Z");
+    private readonly Button export = MakeButton("Export CSV…");
     private readonly Label summary = MakeLabel("Choose a file on each side.", color: Muted);
     private readonly CheckBox changes = new() { Text = "Changes only", AutoSize = true };
     private readonly CheckBox headers = new() { Text = "CSV has headers", AutoSize = true, Checked = true };
@@ -50,7 +53,7 @@ internal sealed class MainWindow : Form
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         Controls.Add(content);
         content.Controls.Add(new Banner(), 0, 0);
 
@@ -61,7 +64,8 @@ internal sealed class MainWindow : Form
         files.Controls.Add(right, 1, 0);
         content.Controls.Add(files, 0, 1);
 
-        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, Margin = Padding.Empty };
+        var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, Margin = Padding.Empty };
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -71,14 +75,19 @@ internal sealed class MainWindow : Form
         compare.Height = 36;
         compare.Margin = new Padding(0, 0, 12, 0);
         compare.Anchor = AnchorStyles.Left;
+        sortBoth.Width = 117;
+        sortBoth.Height = 36;
+        sortBoth.Margin = new Padding(0, 0, 12, 0);
+        sortBoth.Anchor = AnchorStyles.Left;
         changes.Anchor = AnchorStyles.Right;
         headers.Anchor = AnchorStyles.Right;
         columnA.Anchor = AnchorStyles.Right;
         toolbar.Controls.Add(compare, 0, 0);
-        toolbar.Controls.Add(summary, 1, 0);
-        toolbar.Controls.Add(headers, 2, 0);
-        toolbar.Controls.Add(columnA, 3, 0);
-        toolbar.Controls.Add(changes, 4, 0);
+        toolbar.Controls.Add(sortBoth, 1, 0);
+        toolbar.Controls.Add(summary, 2, 0);
+        toolbar.Controls.Add(headers, 3, 0);
+        toolbar.Controls.Add(columnA, 4, 0);
+        toolbar.Controls.Add(changes, 5, 0);
         content.Controls.Add(toolbar, 0, 2);
 
         var outputBorder = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(1), BackColor = Border };
@@ -93,9 +102,24 @@ internal sealed class MainWindow : Form
         output.Controls.Add(grid, 0, 1);
         outputBorder.Controls.Add(output);
         content.Controls.Add(outputBorder, 0, 3);
-        content.Controls.Add(status, 0, 4);
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        export.Width = 119;
+        export.Margin = new Padding(12, 0, 0, 0);
+        export.Anchor = AnchorStyles.Right;
+        footer.Controls.Add(status, 0, 0);
+        footer.Controls.Add(export, 1, 0);
+        content.Controls.Add(footer, 0, 4);
 
         compare.Click += async (_, _) => await CompareAsync();
+        sortBoth.Click += async (_, _) =>
+        {
+            bool sorted = !(left.Sorted && right.Sorted);
+            left.Sorted = right.Sorted = sorted;
+            await CompareAsync();
+        };
+        export.Click += async (_, _) => await ExportAsync();
         left.FileChosen += async path => await LoadAsync(left, path);
         right.FileChosen += async path => await LoadAsync(right, path);
         leftSort.Click += async (_, _) => await ToggleSortAsync(left);
@@ -136,7 +160,7 @@ internal sealed class MainWindow : Form
 
     private async Task ToggleSortAsync(FilePicker picker)
     {
-        picker.ToggleSort();
+        picker.Sorted = !picker.Sorted;
         UpdateControls();
         if (left.Document is not null && right.Document is not null)
             await CompareAsync();
@@ -182,6 +206,73 @@ internal sealed class MainWindow : Form
             : result.Rows);
     }
 
+    private async Task ExportAsync()
+    {
+        if (busy || result is null)
+            return;
+
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Export comparison",
+            Filter = "CSV files (*.csv)|*.csv",
+            DefaultExt = "csv",
+            FileName = "comparison.csv",
+            RestoreDirectory = true
+        };
+        dialog.FileOk += (_, args) =>
+        {
+            string destination = Path.GetFullPath(dialog.FileName);
+            if (!string.Equals(destination, left.FilePath, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(destination, right.FilePath, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            args.Cancel = true;
+            MessageBox.Show(this, "Choose a different file name to keep the original file.",
+                dialog.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        var rows = grid.DisplayedRows;
+        string path = dialog.FileName;
+        SetBusy(true);
+        status.ForeColor = Muted;
+        status.Text = "Exporting comparison…";
+        try
+        {
+            await Task.Run(() => SaveCsv(path, rows));
+            status.Text = $"Exported {rows.Count:N0} {(rows.Count == 1 ? "row" : "rows")} to {Path.GetFileName(path)}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            status.ForeColor = Color.Maroon;
+            status.Text = $"Could not export {Path.GetFileName(path)}. {error.Message}";
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private static void SaveCsv(string path, IReadOnlyList<DiffRow> rows)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string temporaryPath = Path.Combine(folder, Path.GetRandomFileName());
+        var output = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (output)
+            using (var writer = new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
+                ComparisonCsv.Write(writer, rows);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporaryPath);
+            throw;
+        }
+    }
+
     private void SetBusy(bool value)
     {
         busy = value;
@@ -192,8 +283,9 @@ internal sealed class MainWindow : Form
     private void UpdateControls()
     {
         left.Enabled = right.Enabled = !busy;
-        compare.Enabled = !busy && left.Document is not null && right.Document is not null;
-        changes.Enabled = !busy && result is not null;
+        compare.Enabled = sortBoth.Enabled = !busy && left.Document is not null && right.Document is not null;
+        sortBoth.Text = left.Sorted && right.Sorted ? "Undo both sorts" : "Sort both A–Z";
+        changes.Enabled = export.Enabled = !busy && result is not null;
         headers.Visible = columnA.Visible = left.Document?.IsCsv == true || right.Document?.IsCsv == true;
         headers.Enabled = columnA.Enabled = !busy;
         UpdateSide(left, leftName, leftSort);
@@ -414,12 +506,13 @@ internal sealed class FilePicker : TableLayoutPanel
 
     public string Side { get; }
     public Document? Document { get; private set; }
-    public bool Sorted { get; private set; }
-    public void ToggleSort() => Sorted = !Sorted;
+    public string? FilePath { get; private set; }
+    internal bool Sorted { get; set; }
     public event Action<string>? FileChosen;
 
     public void SetFile(Document document, string path)
     {
+        FilePath = Path.GetFullPath(path);
         Document = document;
         Sorted = false;
         fileName.Text = document.FileName;
